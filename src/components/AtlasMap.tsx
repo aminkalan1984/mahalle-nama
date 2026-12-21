@@ -15,18 +15,22 @@ export const palette:Record<Category,string> = {
 const latLng = ([longitude,latitude]:Point):LatLngTuple=>[latitude,longitude]
 const text = (content:string)=>{const span=document.createElement('span');span.textContent=content;return span}
 
-export function AtlasMap({area,highlight}:{area:Area;highlight:Category|null}) {
+export function AtlasMap({area,highlight,onPointSelect}:{area:Area;highlight:Category|null;onPointSelect?:(lat:number,lng:number)=>void}) {
   const container=useRef<HTMLDivElement>(null)
   const api=useRef<LeafletMap|null>(null)
   const fitMap=useRef<()=>void>(()=>{})
   const services=useRef<Partial<Record<Category,LayerGroup>>>({})
   const labels=useRef<LayerGroup|null>(null)
+  const pickedMarker=useRef<any>(null)
   const [expanded,setExpanded]=useState(false)
   const [menu,setMenu]=useState(false)
   const [failed,setFailed]=useState(false)
   const [selected,setSelected]=useState<Category[]>([])
   const [nearby,setNearby]=useState(true)
   const [ready,setReady]=useState(false)
+  const [pickMode,setPickMode]=useState(false)
+  const [basemap,setBasemap]=useState<'street'|'satellite'>('street')
+  const [picked,setPicked]=useState<{lat:number;lng:number}|null>(null)
   const geo=area.geography
   useEffect(()=>{
     if(!container.current||!geo)return
@@ -38,11 +42,12 @@ export function AtlasMap({area,highlight}:{area:Area;highlight:Category|null}) {
       const center=latLng(geo.point)
       const map=leaflet.map(element,{attributionControl:false,zoomControl:false,zoomSnap:0.1,minZoom:5,maxZoom:19,scrollWheelZoom:false})
       api.current=map
-      const base=leaflet.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,className:'street-tiles'})
+      const isSatellite = basemap==='satellite'
+      const base=leaflet.tileLayer(isSatellite ? 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}' : 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:isSatellite?19:19,className:isSatellite?'sat-tiles':'street-tiles',attribution:isSatellite?'Tiles © Esri — Source: Esri, i-cubed, USDA, USGS, AEX, GeoEye, Getmapping, Aerogrid, IGN, IGP, UPR-EGP, and the GIS User Community':'© OpenStreetMap contributors'})
       base.on('tileerror',()=>{if(active)setFailed(true)})
       base.on('tileload',()=>{if(active)setFailed(false)})
       const extent=leaflet.latLngBounds([35.70718,51.3295],[35.82270,51.4795])
-      if(extent.contains(center)){
+      if(!isSatellite && extent.contains(center)){
         const image=leaflet.imageOverlay('/img/vanak.webp',extent,{pane:'tilePane',zIndex:2}).addTo(map)
         image.on('error',()=>{if(active){image.remove();base.addTo(map)}})
         map.on('moveend',()=>{
@@ -99,7 +104,7 @@ export function AtlasMap({area,highlight}:{area:Area;highlight:Category|null}) {
       setReady(true)
     }).catch(()=>{if(active)setFailed(true)})
     return ()=>{active=false;observer?.disconnect();api.current?.remove();api.current=null}
-  },[area,geo])
+  },[area,geo,basemap])
   useEffect(()=>{setSelected(highlight?[highlight]:[])},[highlight])
   useEffect(()=>{
     const map=api.current
@@ -111,6 +116,28 @@ export function AtlasMap({area,highlight}:{area:Area;highlight:Category|null}) {
     if(nearby)labels.current?.addTo(map)
     else labels.current?.remove()
   },[selected,ready,nearby])
+  useEffect(()=>{
+    const map=api.current
+    if(!ready||!map)return
+    function onClick(event:any){
+      if(!pickMode)return
+      const lat=event.latlng.lat, lng=event.latlng.lng
+      setPicked({lat,lng})
+      onPointSelect?.(lat,lng)
+    }
+    map.on('click',onClick)
+    map.getContainer().style.cursor=pickMode?'crosshair':''
+    return()=>{map.off('click',onClick);map.getContainer().style.cursor=''}
+  },[pickMode,ready,onPointSelect])
+  useEffect(()=>{
+    const map=api.current
+    if(!ready||!map||!picked)return
+    if(pickedMarker.current) pickedMarker.current.remove()
+    import('leaflet').then(leaflet=>{
+      pickedMarker.current=leaflet.marker([picked.lat,picked.lng],{icon:leaflet.divIcon({className:'pin',html:'<svg width="32" height="40" viewBox="0 0 46 56"><path d="M23 53C20 50 3 34 3 22a20 20 0 0 1 40 0c0 12-17 28-20 31Z" fill="#d94c61" stroke="white" stroke-width="3"/><circle cx="23" cy="22" r="7.5" fill="white"/></svg>',iconSize:[32,40],iconAnchor:[16,40]})}).addTo(map)
+      pickedMarker.current.bindTooltip(`نقطهٔ انتخاب‌شده (${picked.lat.toFixed(5)}, ${picked.lng.toFixed(5)})`,{permanent:false})
+    })
+  },[picked,ready])
   useEffect(()=>{
     function escape(event:KeyboardEvent){if(event.key==='Escape'){if(menu)setMenu(false);else setExpanded(false)}}
     document.body.classList.toggle('map-open',expanded)
@@ -127,6 +154,8 @@ export function AtlasMap({area,highlight}:{area:Area;highlight:Category|null}) {
         <button onClick={()=>setExpanded(!expanded)} aria-label={expanded?'بستن تمام‌صفحه':'نقشهٔ تمام‌صفحه'}>{expanded?<X/>:<Expand/>}</button>
         <div><button aria-label="بزرگ‌نمایی" onClick={()=>api.current?.zoomIn()}><Plus/></button><button aria-label="کوچک‌نمایی" onClick={()=>api.current?.zoomOut()}><Minus/></button></div>
         <button aria-label="بازگشت به محدوده" onClick={()=>fitMap.current()}><LocateFixed/></button>
+        <button aria-pressed={pickMode} onClick={()=>setPickMode(!pickMode)} title="کلیک روی نقشه برای انتخاب نقطه">{pickMode?'✓ انتخاب نقطه':'انتخاب نقطه'}</button>
+        <button aria-pressed={basemap==='satellite'} onClick={()=>setBasemap(basemap==='satellite'?'street':'satellite')} title="تصویر ماهواره‌ای">{basemap==='satellite'?'🛰 ماهواره':'🗺 خیابان'}</button>
       </div>
       <div className="layers">
         <button className="layer-toggle" aria-expanded={menu} onClick={()=>setMenu(!menu)}><Layers size={20}/>لایه‌های نقشه{selected.length>0&&` (${selected.length.toLocaleString('fa')})`}<ChevronDown size={15}/></button>

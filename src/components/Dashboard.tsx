@@ -1,14 +1,16 @@
 import { useRef, useState, useEffect } from 'react'
-import { BarChart3, BookOpen, ChevronDown, Download, FileSpreadsheet, FileJson, Landmark, Map, MapPin, Search, UsersRound, X, Globe, LocateFixed } from 'lucide-react'
+import { BarChart3, BookOpen, ChevronDown, ClipboardList, Download, FileSpreadsheet, FileJson, Landmark, Map, MapPin, Search, UsersRound, X, Globe, LocateFixed } from 'lucide-react'
 import { capital, SearchPanel } from './SearchPanel'
+import { getCity, getNearestDistrict } from '../lib/atlas.functions'
 import { Overview } from './Overview'
+import { Questionnaire } from './Questionnaire'
 import { AtlasMap, palette } from './AtlasMap'
 import { initial, totals } from '../lib/initial'
 import { research } from '../lib/research.functions'
 import { boundaryLabel, categories, demographicFields, download, formatted, geoDownload, groups, labels, locationMethods, normalize, number, reportFor, sources, type Area, type Category, type Findings } from '../lib/indicators'
 import { enrichAreaWithAra, araSummary } from '../lib/araOfficial'
 
-const tabs=[{label:'شاخص‌های محله',icon:BarChart3},{label:'آمار جمعیتی',icon:UsersRound},{label:'خدمات و امکانات',icon:Landmark},{label:'اطلاعات مکانی',icon:LocateFixed}]
+const tabs=[{label:'شاخص‌های محله',icon:BarChart3},{label:'آمار جمعیتی',icon:UsersRound},{label:'خدمات و امکانات',icon:Landmark},{label:'اطلاعات مکانی',icon:LocateFixed},{label:'پرسشنامه',icon:ClipboardList}]
 const scrollToSection=(id:string)=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'})
 
 function Guide({close}:{close:()=>void}) {
@@ -113,7 +115,14 @@ export function Dashboard(){
   <main className="wrap" id="atlas">
     <SearchPanel area={area} select={select}/>
     <div className="workspace">
-      <AtlasMap key={area.id||area.context?.id} area={area} highlight={highlight}/>
+      <AtlasMap key={area.id||area.context?.id} area={area} highlight={highlight} onPointSelect={async (lat,lng)=>{
+        try{
+          const district=await getNearestDistrict({data:{lat,lng}})
+          let context: any = undefined
+          if (district?.geography?.cityId) { try { const c:any=await getCity({data:district.geography.cityId}); context={id:c.id,name:c.name,province:c.province,county:c.county} } catch {} }
+          select({...district, context})
+        } catch { setMessage('نزدیک‌ترین محدوده پیدا نشد.') }
+      }}/>
       <Overview area={area} rows={rows} filter={showIndicators} guide={()=>guide.current?.showModal()}/>
     </div>
     <section className="panel report" id="report">
@@ -152,6 +161,7 @@ export function Dashboard(){
         })}
       </div>}
       {tab===3&&<GeographyDetails area={area}/>}
+      {tab===4&&<Questionnaire area={area} onApply={(f)=>setFindings(prev=>({...prev,...f}))}/>}
     </section>
     <footer>محله‌نما · {number(totals.cities)} رکورد شهری و {number(totals.districts)} محدوده <button onClick={()=>guide.current?.showModal()}>پوشش داده‌ها و منابع</button></footer>
   </main>

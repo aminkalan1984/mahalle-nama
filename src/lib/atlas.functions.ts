@@ -44,3 +44,27 @@ export const getDistrict = createServerFn({method:'GET'}).validator((id:number)=
   if (!district) throw Error('Missing district')
   return district
 })
+
+export const getNearestDistrict = createServerFn({method:'GET'}).validator((input:{lat:number;lng:number})=>{
+  if (!input || !Number.isFinite(input.lat) || !Number.isFinite(input.lng)) throw Error('Invalid point')
+  return input
+}).handler(async({data})=>{
+  const {db} = await import('../../db')
+  const rows = await db.select({id:districts.id,city:districts.city,name:districts.name,geography:districts.geography}).from(districts)
+  const toRad = (v:number)=>v*Math.PI/180
+  const dist = (a:[number,number],b:[number,number])=>{
+    const R=6371000
+    const dLat=toRad(b[1]-a[1]); const dLon=toRad(b[0]-a[0])
+    const x=Math.sin(dLat/2)**2+Math.cos(toRad(a[1]))*Math.cos(toRad(b[1]))*Math.sin(dLon/2)**2
+    return 2*R*Math.asin(Math.sqrt(x))
+  }
+  let best:any=null, bestD=Infinity
+  for (const r of rows) {
+    const p = r.geography?.point
+    if (!Array.isArray(p)) continue
+    const d = dist([data.lng,data.lat], p as [number,number])
+    if (d < bestD) { bestD=d; best=r }
+  }
+  if (!best) throw Error('No district found')
+  return best
+})
