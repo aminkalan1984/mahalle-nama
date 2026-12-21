@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useRef, useState, useEffect } from 'react'
 import { BarChart3, BookOpen, ChevronDown, Download, FileSpreadsheet, FileJson, Landmark, Map, MapPin, Search, UsersRound, X, Globe, LocateFixed } from 'lucide-react'
 import { capital, SearchPanel } from './SearchPanel'
 import { Overview } from './Overview'
@@ -6,6 +6,7 @@ import { AtlasMap, palette } from './AtlasMap'
 import { initial, totals } from '../lib/initial'
 import { research } from '../lib/research.functions'
 import { boundaryLabel, categories, demographicFields, download, formatted, geoDownload, groups, labels, locationMethods, normalize, number, reportFor, sources, type Area, type Category, type Findings } from '../lib/indicators'
+import { enrichAreaWithAra, araSummary } from '../lib/araOfficial'
 
 const tabs=[{label:'شاخص‌های محله',icon:BarChart3},{label:'آمار جمعیتی',icon:UsersRound},{label:'خدمات و امکانات',icon:Landmark},{label:'اطلاعات مکانی',icon:LocateFixed}]
 const scrollToSection=(id:string)=>document.getElementById(id)?.scrollIntoView({behavior:'smooth',block:'start'})
@@ -69,6 +70,14 @@ export function Dashboard(){
   const version=useRef(0)
   const rows=reportFor(area,findings)
   const places=area.geography?.places??[]
+  useEffect(() => {
+    if (!area.id || area.city !== 'تهران' || area.geography?.ara) return
+    let cancelled = false
+    enrichAreaWithAra(area).then(next => {
+      if (!cancelled && next && next.geography?.ara) setArea(prev => (prev.id === next.id ? next : prev))
+    })
+    return () => { cancelled = true }
+  }, [area.id, area.city])
   const visible=rows.filter(row=>(status===-1||row.status===status)&&(!group||group===row.group)&&normalize(row.title+' '+row.code).toLowerCase().includes(normalize(term).toLowerCase()))
     .sort((first,second)=>Number(Boolean(second.finding))-Number(Boolean(first.finding))||first.status-second.status)
   function showIndicators(value=-1){
@@ -117,6 +126,12 @@ export function Dashboard(){
           <button className="online" disabled={busy||rows.every(row=>row.value!==null)} onClick={search}><Globe size={17}/>پژوهش آنلاین</button>
         </div>
         {message&&<p role="status">{message}</p>}
+        {area.geography?.ara&&<div className="subsection" style={{marginTop:'0.75rem'}}>
+          <h3>دادهٔ رسمی آرا برای {area.name}</h3>
+          <p>سطح: {area.geography.ara.level} · منبع: {area.geography.ara.source} · فقط ۳۹۱ محلهٔ رسمی تهران. برای سایر محدوده‌ها مفقود است (صفر نیست).</p>
+          <ul>{araSummary(area).map((line,index)=><li key={index}>{line}</li>)}</ul>
+          <p>در صورت موجود بودن، شاخص‌های H3 و E4 از این دادهٔ رسمی محاسبه شده‌اند.</p>
+        </div>}
         {!visible.length&&<p>شاخصی با این فیلترها پیدا نشد. <button onClick={()=>showIndicators()}>حذف فیلترها</button></p>}
         {visible.map(row=><details key={area.id+row.code}><summary><bdi>{row.code}</bdi><strong>{row.title}</strong><small>{row.group}</small><b className={'status-'+row.status}>{row.value!==null?formatted(row.code,row.value):row.finding?'نیازمند بررسی':labels[row.status]}</b><ChevronDown size={17}/></summary>
           <p>{row.formula} · {row.role}</p><p>منبع مورد نیاز: {row.source}</p>
